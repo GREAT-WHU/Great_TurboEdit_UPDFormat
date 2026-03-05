@@ -1,0 +1,167 @@
+/**
+*
+* @verbatim
+History
+-1.0 BoWong  2019-02-25  creat the file.
+-1.1 BoWong  2019-04-08  Adding Doxygen Style Code Remarks
+@endverbatim
+* Copyright (c) 2018, Wuhan University. All rights reserved.
+*
+* @file		gambflag.cpp
+* @brief	Storage the XXXXddd0.yyo.log/log13 files' data(only one site)
+*				XXXX  ---- SITE name
+*				 ddd  ---- Doy of the file
+*				  yy  ---- year
+* @mainpage C++ version Panda, Fortran version program modification
+* @author   BoWong, Wuhan University
+* @version	1.0.0
+* @date		2019-04-08
+*
+*/
+
+#include"gdata/gambflag.h"
+
+using namespace std;
+namespace great {
+
+	/** @brief default constructor. */
+	t_gambflag::t_gambflag() //:_ambflag_data()
+	{
+		gtrace("t_gambflag::constructor");
+		id_type(t_gdata::AMBFLAG);
+	}
+
+	/** @brief default destructor. */
+	t_gambflag::~t_gambflag()
+	{
+		gtrace("t_gambflag::destructor");
+	}
+
+	void t_gambflag::setAmbFlagHead(ambflag_hd head)
+	{
+		gtrace("t_gambflag::set_ambflag_head");
+		_ambflag_head = make_shared<ambflag_hd>(head);
+	}
+
+	shared_ptr<ambflag_hd>& t_gambflag::getAmbFlagHead()
+	{
+		return _ambflag_head;
+	}
+
+	void t_gambflag::addAmbFlagData(string prn, const ambflag_data& data)
+	{
+		gtrace("t_gambflag::add_ambflag_data");
+		try	
+		{
+			
+			_gmutex.lock();
+			_all_sats_ambflag[prn].push_back(make_shared<ambflag_data>(data));
+			_gmutex.unlock();
+		}
+		catch (exception ex)
+		{
+			std::cout << ex.what();
+		}
+	}
+
+	t_map_sat_ambflag& t_gambflag::getAmbFlagData()
+	{
+		return _all_sats_ambflag;
+	}
+
+	bool t_gambflag::isValid(const string& prn, const t_gtime& time, int& pos)
+	{
+		try
+		{
+			pos = 0;
+			if (_all_sats_ambflag.find(prn) == _all_sats_ambflag.end())
+			{
+				return false;
+			}
+			t_gtime beg;
+			t_gtime end;
+
+			// find in unused
+			for (auto iter = _all_sats_ambflag[prn].begin(); iter != _all_sats_ambflag[prn].end(); iter++)
+			{
+				if ((*iter)->identify == "BAD" || (*iter)->identify == "DEL") {
+					beg = _ambflag_head->beg_time + _ambflag_head->interval * ((*iter)->beg_epo - 1);
+					end = _ambflag_head->beg_time + _ambflag_head->interval * ((*iter)->end_epo - 1);
+					//beg.from_mjd(_ambflag_head->beg_mjd, _ambflag_head->beg_sod + _ambflag_head->intv*((*iter)->beg_epo - 1), 0.0);
+					//end.from_mjd(_ambflag_head->beg_mjd, _ambflag_head->beg_sod + _ambflag_head->intv*((*iter)->end_epo - 1), 0.0);
+					if (time >= beg && time <= end) {
+						return false;
+					}
+				}
+			}
+
+			// find in used
+			for (auto iter = _all_sats_ambflag[prn].begin(); iter != _all_sats_ambflag[prn].end(); iter++)
+			{
+				if ((*iter)->identify == "AMB") {
+					beg = _ambflag_head->beg_time + _ambflag_head->interval * ((*iter)->beg_epo - 1);
+					end = _ambflag_head->beg_time + _ambflag_head->interval * ((*iter)->end_epo - 1);
+
+					//beg.from_mjd(_ambflag_head->beg_mjd, _ambflag_head->beg_sod + _ambflag_head->intv*((*iter)->beg_epo - 1), 0.0);
+					//end.from_mjd(_ambflag_head->beg_mjd, _ambflag_head->beg_sod + _ambflag_head->intv*((*iter)->end_epo - 1), 0.0);
+					if (time >= beg && time <= end) {
+						pos = distance(_all_sats_ambflag[prn].begin(), iter);
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+		catch (...)
+		{
+			if (_log)
+			{
+				_log->comment(2, "t_gambflag::is_available", "ERROR: unknown mistake");
+			}
+			else
+			{
+				cout << "ERROR: t_gambflag::is_available , unknown mistake" << endl;
+			}
+			return false;
+			throw(-1);
+		}
+	}
+
+	void t_gambflag::reset_iflag(const string& prn, const string& flag, const int& pos)
+	{ 
+		_all_sats_ambflag[prn][pos]->iflag = flag;
+	}
+
+	set<string> t_gambflag::getAllSatSet()
+	{
+		set<string> satlist;
+		auto it_sat = _all_sats_ambflag.begin();
+		for (; it_sat != _all_sats_ambflag.end(); it_sat++)
+		{
+			satlist.insert(it_sat->first);
+		}
+		return satlist;
+	}
+
+	t_gtime t_gambflag::getMaxEndEpoch()
+	{
+		int max_end_epo = 0;
+		for(auto sat_record : _all_sats_ambflag) {
+			for (auto record : sat_record.second) {
+				if (record->end_epo > max_end_epo) {
+					max_end_epo = record->end_epo;
+				}
+			}
+		}
+		//t_gtime beg_time(this->_ambflag_head->beg_mjd, int(this->_ambflag_head->beg_sod), this->_ambflag_head->beg_sod - int(this->_ambflag_head->beg_sod));
+		//t_gtime end_time = beg_time + (max_end_epo - 1) * this->_ambflag_head->intv;
+		t_gtime end_time = this->_ambflag_head->beg_time + (max_end_epo - 1) * this->_ambflag_head->interval;
+		return end_time;
+	}
+
+	void t_gambflag::clearAllAmbFlagData()
+	{
+		_all_sats_ambflag.clear();
+	}
+
+}//namespace
